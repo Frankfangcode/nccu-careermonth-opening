@@ -62,6 +62,7 @@ body[data-phase="3"] .step:nth-child(3){background:var(--ink);color:#fff}
 .host{position:absolute;left:50%;bottom:2.5cqmin;transform:translateX(-50%);max-width:92%;font-size:clamp(11px,2.3cqmin,22px);font-weight:500;padding:.5em 1em;border-radius:12px;background:rgba(28,39,64,.78);color:#fff;text-align:center;z-index:5;text-wrap:balance}
 .host{transition:opacity .5s}
 .lit .host{opacity:0}
+body.screen .bar,body.screen .prog,body.screen .phone,body.screen .tag,body.screen .host{display:none}
 .host b{color:var(--amber);margin-right:.5em;font-weight:700}
 
 .scene{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;opacity:0;visibility:hidden;transition:opacity .5s,visibility .5s;padding:8cqmin 5cqw 12cqmin}
@@ -444,7 +445,14 @@ function tick(dt){
 }
 
 var last=performance.now();
-function loop(now){var dt=Math.min(.05,(now-last)/1000);last=now;try{tick(dt);draw(dt)}catch(e){}requestAnimationFrame(loop)}
+var SCREEN=location.hash==='#screen',frozen=false;
+if(SCREEN){document.body.classList.add('screen');
+  /* shown on the LED wall of the 3D stage mock-up: report state to it and take its commands */
+  addEventListener('message',function(e){var d=e.data;if(!d||d.kc!=='cmd')return;if(d.go!=null)setPhase(d.go);if(d.frozen!=null)frozen=d.frozen})}
+function loop(now){var dt=Math.min(.05,(now-last)/1000);last=now;
+  if(!frozen){try{tick(dt);draw(dt)}catch(e){}}
+  if(SCREEN){try{parent.postMessage({kc:'state',phase:phase,pt:pt,dur:DUR[mode][phase],energy:energy,fired:fired,burst:burstAt<0?-1:T-burstAt},'*')}catch(e){}}
+  requestAnimationFrame(loop)}
 setPhase(0);requestAnimationFrame(loop);
 
 /* ---------- controls ---------- */

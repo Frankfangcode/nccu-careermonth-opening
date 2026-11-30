@@ -21,6 +21,8 @@
 *{box-sizing:border-box;margin:0}
 html,body{height:100%}
 body{background:var(--hall);color:var(--ink);font-family:var(--font);overflow:hidden;-webkit-font-smoothing:antialiased}
+#css{position:fixed;inset:0;overflow:hidden;pointer-events:none}
+#css iframe{border:0;background:#eef2f4;pointer-events:none}
 #gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
 .cap{position:fixed;left:16px;top:14px;right:16px;pointer-events:none;display:flex;flex-direction:column;gap:6px;align-items:flex-start}
 .cap h1{font-size:15px;font-weight:700;letter-spacing:.04em}
@@ -40,11 +42,12 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 </style>
 </head>
 <body>
+<div id="css"></div>
 <canvas id="gl" aria-label="開幕舞台 3D 模擬畫面"></canvas>
 <div class="cap">
   <h1>2027 政大徵才月 開幕舞台模擬</h1>
   <div class="now" id="now"></div>
-  <p>示意用：舞台尺寸、座位數與機器人造型都是假設，不代表實際場地與校長樣貌。拖曳可旋轉視角，滾輪或雙指可縮放。</p>
+  <p>大螢幕播放的是實際的開幕動畫。舞台尺寸、座位數與機器人造型都是假設，不代表實際場地與校長樣貌。拖曳可旋轉視角，滾輪或雙指可縮放。</p>
 </div>
 <div class="dock">
   <div class="bar"><i id="prog"></i></div>
@@ -67,19 +70,27 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/renderers/CSS3DRenderer.js"></script>
 <script>
 (function(){
 "use strict";
 if(!window.THREE){document.getElementById('err').style.display='flex';return}
 var $=function(s){return document.querySelector(s)};
 var canvas=$('#gl'),renderer;
-try{renderer=new THREE.WebGLRenderer({canvas:canvas,antialias:true})}catch(e){$('#err').style.display='flex';return}
+try{renderer=new THREE.WebGLRenderer({canvas:canvas,antialias:true,alpha:true})}catch(e){$('#err').style.display='flex';return}
 renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
 renderer.outputEncoding=THREE.sRGBEncoding;
 var scene=new THREE.Scene();scene.background=new THREE.Color(0x0b0e17);scene.fog=new THREE.Fog(0x0b0e17,22,48);
 var camera=new THREE.PerspectiveCamera(42,1,.1,120);
 var controls=new THREE.OrbitControls(camera,canvas);controls.enableDamping=true;controls.maxPolarAngle=Math.PI*.52;controls.minDistance=1;controls.maxDistance=34;
-function resize(){var w=window.innerWidth,h=window.innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.fov=w<h?62:42;camera.updateProjectionMatrix()}
+/* the real opening animation runs in a page placed on the LED wall, behind a hole in the WebGL picture */
+var cssScene=new THREE.Scene(),cssR=null,wallFrame=null,live=null,liveAt=0;
+if(THREE.CSS3DRenderer){cssR=new THREE.CSS3DRenderer();$('#css').appendChild(cssR.domElement);
+  wallFrame=document.createElement('iframe');wallFrame.width=1440;wallFrame.height=600;wallFrame.style.width='1440px';wallFrame.style.height='600px';wallFrame.title='開幕動畫';wallFrame.src='screen/index.html#screen';
+  var wallObj=new THREE.CSS3DObject(wallFrame);wallObj.position.set(0,3.9,-5.63);wallObj.scale.setScalar(12/1440);cssScene.add(wallObj)}
+addEventListener('message',function(e){var d=e.data;if(d&&d.kc==='state'){live=d;liveAt=performance.now()}});
+function cmd(o){o.kc='cmd';try{wallFrame.contentWindow.postMessage(o,'*')}catch(e){}}
+function resize(){var w=window.innerWidth,h=window.innerHeight;renderer.setSize(w,h,false);if(cssR)cssR.setSize(w,h);camera.aspect=w/h;camera.fov=w<h?62:42;camera.updateProjectionMatrix()}
 addEventListener('resize',resize);resize();
 
 /* ---------- timeline ---------- */
@@ -153,7 +164,8 @@ var stage=new THREE.Mesh(new THREE.BoxGeometry(16,.8,6),mat(0x20283a,{roughness:
 var lip=new THREE.Mesh(new THREE.BoxGeometry(16,.06,.08),new THREE.MeshBasicMaterial({color:0x5cc8f0}));lip.position.set(0,.78,-.02);scene.add(lip);
 var back=new THREE.Mesh(new THREE.BoxGeometry(18,8.5,.3),mat(0x10141f));back.position.set(0,4.25,-6.1);scene.add(back);
 var bezel=new THREE.Mesh(new THREE.BoxGeometry(12.3,5.3,.2),mat(0x05070c));bezel.position.set(0,3.9,-5.75);scene.add(bezel);
-var led=new THREE.Mesh(new THREE.PlaneGeometry(12,5),new THREE.MeshBasicMaterial({map:screenTex}));led.position.set(0,3.9,-5.63);scene.add(led);
+var texMat=new THREE.MeshBasicMaterial({map:screenTex}),holeMat=new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0,blending:THREE.NoBlending,fog:false});
+var led=new THREE.Mesh(new THREE.PlaneGeometry(12,5),texMat);led.position.set(0,3.9,-5.63);scene.add(led);
 scene.add(new THREE.HemisphereLight(0x8fa6d8,0x0b0e17,.55));
 var wash=new THREE.PointLight(0xffffff,1.1,26,1.6);wash.position.set(0,4,-1.5);scene.add(wash);
 var key=new THREE.SpotLight(0xfff1dc,1.2,30,.5,.5,1);key.position.set(5,9,5);key.target.position.set(3,1,-2);scene.add(key,key.target);
@@ -209,28 +221,35 @@ var confetti=new THREE.Points(cgeo,new THREE.PointsMaterial({size:.11,vertexColo
 var CAM={seat:[[0,3.1,13.5],[0,3.5,-5]],side:[[10.5,4.2,5.5],[0,2.8,-3.5]],robot:[[5.0,2.35,.6],[3.4,1.95,-1.7]],top:[[0,10.5,19],[0,2.5,-2]]};
 var camMode='auto',cp=new THREE.Vector3(0,3.1,13.5),ct=new THREE.Vector3(0,3.5,-5),tp=new THREE.Vector3(),tt=new THREE.Vector3();
 camera.position.copy(cp);controls.target.copy(ct);
-function wanted(){var ph=phaseOf(t),k=camMode==='auto'?(ph===0?'seat':ph===1?'side':ph===2?'robot':(t-P[3]<2.2?'robot':'seat')):camMode;return CAM[k]}
+var curPh=0,curS=-1;
+function wanted(){var ph=curPh,k=camMode==='auto'?(ph===0?'seat':ph===1?'side':ph===2?'robot':(curS<2.2?'robot':'seat')):camMode;return CAM[k]}
 controls.addEventListener('start',function(){setCam('free')});
 function setCam(m){camMode=m;document.querySelectorAll('[data-cam]').forEach(function(b){b.setAttribute('aria-pressed',b.dataset.cam===m)})}
 document.querySelectorAll('[data-cam]').forEach(function(b){b.addEventListener('click',function(){setCam(b.dataset.cam)})});
-document.querySelectorAll('[data-go]').forEach(function(b){b.addEventListener('click',function(){t=P[+b.dataset.go]+.01})});
-$('#replay').addEventListener('click',function(){t=0;paused=false;$('#pause').setAttribute('aria-pressed','false')});
-$('#pause').addEventListener('click',function(){paused=!paused;this.setAttribute('aria-pressed',paused)});
+document.querySelectorAll('[data-go]').forEach(function(b){b.addEventListener('click',function(){t=P[+b.dataset.go]+.01;cmd({go:+b.dataset.go})})});
+$('#replay').addEventListener('click',function(){t=0;paused=false;$('#pause').setAttribute('aria-pressed','false');cmd({go:0,frozen:false})});
+$('#pause').addEventListener('click',function(){paused=!paused;this.setAttribute('aria-pressed',paused);cmd({frozen:paused})});
 
 /* ---------- frame ---------- */
 var last=performance.now(),nowEl=$('#now'),progEl=$('#prog'),lastPh=-1,hand=new THREE.Vector3(),mid=new THREE.Vector3(),tgt=new THREE.Vector3(0,3.9,-5.6),up=new THREE.Vector3(0,1,0);
 function frame(now){
   var dt=Math.min(.05,(now-last)/1000);last=now;if(!paused){t+=dt;if(t>=P[4])t=0}
-  var ph=phaseOf(t),s=t-P[3];
+  var isLive=live&&now-liveAt<1500,ph,s,cdT,cdDur,join;
+  if(isLive){ph=live.phase<2?live.phase:(live.fired?3:2);s=live.burst;cdT=live.pt;cdDur=1.8;join=live.pt/Math.max(1,live.dur-1);energy=live.energy;
+    if(led.material!==holeMat)led.material=holeMat;
+    progEl.style.width=(Math.min(1,(live.phase+Math.min(1,live.pt/live.dur))/3)*100).toFixed(1)+'%';
+    if(ph===3&&s>11&&!paused)cmd({go:0});
+  }else{ph=phaseOf(t);s=t-P[3];cdT=t-P[2];cdDur=P[3]-P[2];join=t/(P[1]-1);
+    if(led.material!==texMat)led.material=texMat;
+    progEl.style.width=(t/P[4]*100).toFixed(1)+'%';drawScreen();screenTex.needsUpdate=true}
+  curPh=ph;curS=s;
   if(ph!==lastPh){lastPh=ph;nowEl.innerHTML='<b>'+NAMES[ph]+'</b>主持人：「'+HOST[ph]+'」'}
-  progEl.style.width=(t/P[4]*100).toFixed(1)+'%';
-  drawScreen();screenTex.needsUpdate=true;
 
   /* robot: idle look-around and wave, glow with energy, roll out and raise the arm at launch */
-  var out=ph===2?ease((t-P[2])/2.2):ph===3?1:0;
+  var out=ph===2?ease(cdT/(cdDur*.65)):ph===3?1:0;
   robot.position.x=3.7-out*.55;robot.position.y=1.7+Math.abs(Math.sin(t*6))*.004;
   headG.rotation.y=ph<2?Math.sin(t*.9)*.6:.25;headG.rotation.z=Math.sin(t*1.7)*.05;
-  var wave=ph===0?Math.max(0,Math.sin(t*.7)):0,raise=ph===3?ease(s/.5):ph===2?ease((t-P[2]-2.4)/1)*.5:0;
+  var wave=ph===0?Math.max(0,Math.sin(t*.7)):0,raise=ph===3?ease(s/.5):ph===2?ease((cdT-cdDur*.6)/(cdDur*.4))*.5:0;
   armR.rotation.z=wave*(2.3+Math.sin(t*9)*.35)+raise*2.7;armR.rotation.x=-raise*.6;
   armL.rotation.z=-(ph===1?.3+Math.sin(t*8)*.25*energy:0);
   ringMat.color.setHSL(.55-energy*.47,.9,.45+energy*.2);glow.intensity=energy*1.6+(ph===3?Math.max(0,1.5-s):0);
@@ -241,7 +260,7 @@ function frame(now){
   wash.intensity=.9+energy*.5+(ph===3?Math.max(0,2.5-s*2.5):0);
   cones.forEach(function(m,i){m.material.opacity=.04+energy*.07+(ph===3?.08:0);m.rotation.z=Math.sin(t*.6+i*1.6)*.12*(1+energy)});
   /* phones light up as people join, flicker while they tap */
-  var joined=ph===0?ease((t-P[0])/(P[1]-1))*.9:1;
+  var joined=ph===0?ease(join)*.9:1;
   for(var i=0;i<N;i++){var on=seed[i]<joined,f=ph===1?(.55+.45*Math.sin(t*(14+seed[i]*10)+seed[i]*40)):ph===3?(.7+.3*Math.sin(t*3+seats[i][0])):.75;
     col.copy(ph===1?PC[seed[i]<.5?1:2]:PC[0]).multiplyScalar(on?f:.03);phones.setColorAt(i,col)}
   phones.instanceColor.needsUpdate=true;
@@ -252,7 +271,7 @@ function frame(now){
   if(camMode!=='free'){var w=wanted();tp.set(w[0][0],w[0][1],w[0][2]);tt.set(w[1][0],w[1][1],w[1][2]);
     if(camera.aspect<1&&(w===CAM.seat||w===CAM.top)){tp.z+=7;tp.y+=1}
     var kk=1-Math.pow(.02,dt);camera.position.lerp(tp,kk);controls.target.lerp(tt,kk)}
-  controls.update();renderer.render(scene,camera);requestAnimationFrame(frame);
+  controls.update();renderer.render(scene,camera);if(cssR)cssR.render(cssScene,camera);requestAnimationFrame(frame);
 }
 (document.fonts&&document.fonts.load?Promise.all([document.fonts.load('900 60px "Noto Sans TC"','掃碼加入開幕啟動'),document.fonts.load('800 60px Montserrat','0123')]):Promise.resolve()).then(start,start);
 var started=false;function start(){if(started)return;started=true;requestAnimationFrame(frame)}
